@@ -4,24 +4,26 @@ import { useEditor, EditorContent, Extension, type Editor } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextSelection } from "@tiptap/pm/state";
-import { Bold, Italic, List, ListOrdered, Heading2, Quote, Undo2, Redo2, Type } from "lucide-react";
-import { detectReference, type BibleReference } from "@/lib/notes/bible-reference";
+import { Bold, Italic, List, ListOrdered, Heading2, Quote, Undo2, Redo2, Type, Highlighter } from "lucide-react";
+import { detectReferenceMatch, type BibleReference } from "@/lib/notes/bible-reference";
+import { contentText } from "@/lib/notes/passage-content";
 import type { Note } from "@/lib/notes/types";
 import { trackScriptureViews } from "@/lib/notes/scripture-views";
+import { ScriptureBlock, YellowHighlight } from "./scripture-extension";
 
 const ScriptureMetadata=Extension.create({
   name:"scriptureMetadata",
   addGlobalAttributes(){return [{types:["blockquote"],attributes:{apiBibleToken:{default:null,parseHTML:element=>element.getAttribute("data-api-bible-token"),renderHTML:attributes=>attributes.apiBibleToken?{"data-api-bible-token":attributes.apiBibleToken}:{}}}}];},
 });
 
-interface Props { note:Note; onChange:(patch:Partial<Note>)=>void; onReference:(reference:BibleReference)=>void; onEditor:(editor:Editor)=>(()=>void)|void; readonly?:boolean }
+interface Props { note:Note; onChange:(patch:Partial<Note>)=>void; onReference:(reference:BibleReference,source:{from:number;to:number})=>void; onEditor:(editor:Editor)=>(()=>void)|void; readonly?:boolean }
 export default function NoteEditor({note,onChange,onReference,onEditor,readonly=false}:Props) {
   const [formattingOpen,setFormattingOpen]=useState(false);
   const callbacks=useRef({onChange,onReference,onEditor}); callbacks.current={onChange,onReference,onEditor};
   const editor=useEditor({
     immediatelyRender:false,
     shouldRerenderOnTransaction:true,
-    extensions:[StarterKit,ScriptureMetadata,Placeholder.configure({placeholder:"Let your thoughts find their way here…"})],
+    extensions:[StarterKit,ScriptureMetadata,ScriptureBlock,YellowHighlight,Placeholder.configure({placeholder:"Let your thoughts find their way here…"})],
     content:note.content,
     editable:!readonly,
     editorProps:{attributes:{class:"writing-surface",role:"textbox","aria-label":"Note content","aria-multiline":"true"},handleDOMEvents:{mousedown:(view,event)=>{
@@ -36,12 +38,17 @@ export default function NoteEditor({note,onChange,onReference,onEditor,readonly=
       return false;
     }},handleKeyDown:(view,event)=>{
       if(!event.isComposing&&(event.key===" "||event.key==="Enter")) {
-        const {from,empty}=view.state.selection;
-        if(empty){const text=view.state.doc.textBetween(Math.max(0,from-120),from," "); const reference=detectReference(text);if(reference)callbacks.current.onReference(reference);}
+        const {empty,$from}=view.state.selection;
+        if(empty){
+          const text=$from.parent.textBetween(0,$from.parentOffset," ");
+          const start=Math.max(0,text.length-120);
+          const reference=detectReferenceMatch(text.slice(start));
+          if(reference) callbacks.current.onReference(reference,{from:$from.start()+start+reference.start,to:$from.start()+start+reference.end});
+        }
       }
       return false;
     }},
-    onUpdate:({editor:e})=>callbacks.current.onChange({content:e.getJSON(),plain_text:e.getText()}),
+    onUpdate:({editor:e})=>callbacks.current.onChange({content:e.getJSON(),plain_text:contentText(e.getJSON())}),
   });
   useEffect(()=>{editor?.setEditable(!readonly,false);},[editor,readonly]);
   useEffect(()=>{
@@ -58,12 +65,13 @@ export default function NoteEditor({note,onChange,onReference,onEditor,readonly=
       const tokens=entries.filter(entry=>entry.isIntersecting).flatMap(entry=>{const token=(entry.target as HTMLElement).dataset.apiBibleToken;if(!token||viewedTokens.current.has(token))return [];viewedTokens.current.add(token);return [token];});
       trackScriptureViews(tokens);
     },{root:editor.view.dom.closest(".note-scroll")});
-    editor.view.dom.querySelectorAll("blockquote[data-api-bible-token]").forEach(element=>observer.observe(element));
+    editor.view.dom.querySelectorAll("blockquote[data-api-bible-token], blockquote[data-scripture-block][data-api-bible-token]:not([data-api-bible-token=''])").forEach(element=>observer.observe(element));
     return ()=>observer.disconnect();
   },[editor,note.content]);
   const tools=[
     {label:"Bold",icon:Bold,active:editor?.isActive("bold"),run:()=>editor?.chain().focus().toggleBold().run()},
     {label:"Italic",icon:Italic,active:editor?.isActive("italic"),run:()=>editor?.chain().focus().toggleItalic().run()},
+    {label:"Yellow highlight",icon:Highlighter,active:editor?.isActive("yellowHighlight"),run:()=>editor?.chain().focus().toggleYellowHighlight().run()},
     {label:"Heading",icon:Heading2,active:editor?.isActive("heading"),run:()=>editor?.chain().focus().toggleHeading({level:2}).run()},
     {label:"Bullet list",icon:List,active:editor?.isActive("bulletList"),run:()=>editor?.chain().focus().toggleBulletList().run()},
     {label:"Numbered list",icon:ListOrdered,active:editor?.isActive("orderedList"),run:()=>editor?.chain().focus().toggleOrderedList().run()},

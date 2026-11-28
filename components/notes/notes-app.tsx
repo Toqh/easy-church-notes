@@ -38,7 +38,7 @@ export default function NotesApp({initialAuth=null,startWriting=false}:{initialA
   const [popular,setPopular]=useState<PopularVersion[]|undefined>();
   const [navCollapsed,setNavCollapsed]=useState(false);
   const [detailsExpanded,setDetailsExpanded]=useState(false);
-  const insertTarget=useRef<{noteId:string|null;instance:Editor|null;from:number;to:number}|null>(null);
+  const insertTarget=useRef<{noteId:string|null;instance:Editor|null;from:number;to:number;referenceRange?:{from:number;to:number}}|null>(null);
   const editorNoteId=useRef<string|null>(null);
   const pendingFocus=useRef<string|null>(null);
   const editor=useRef<Editor|null>(null);const activeNoteRef=useRef<string|null>(null);
@@ -53,9 +53,9 @@ export default function NotesApp({initialAuth=null,startWriting=false}:{initialA
     if(pendingFocus.current===noteId){pendingFocus.current=null;queueMicrotask(()=>{if(!instance.isDestroyed)instance.commands.focus("end");});}
     return ()=>{if(editor.current===instance){editor.current=null;editorNoteId.current=null;}};
   },[]);
-  const openBibleDialog=useCallback((query="")=>{
+  const openBibleDialog=useCallback((query="",referenceRange?:{from:number;to:number})=>{
     const instance=editor.current&&!editor.current.isDestroyed&&editorNoteId.current===activeNoteRef.current?editor.current:null;
-    insertTarget.current={noteId:activeNoteRef.current,instance,from:instance?.state.selection.from??0,to:instance?.state.selection.to??0};
+    insertTarget.current={noteId:activeNoteRef.current,instance,from:instance?.state.selection.from??0,to:instance?.state.selection.to??0,referenceRange};
     setBibleDialog({key:Date.now(),query});setMenu(false);
   },[]);
   const update=useCallback((patch:Partial<Note>)=>{if(activeNoteRef.current)store.update(activeNoteRef.current,patch);},[store.update]);
@@ -79,8 +79,8 @@ export default function NotesApp({initialAuth=null,startWriting=false}:{initialA
     }).catch(e=>{if(!controller.signal.aborted)setCatalogError(e.message);});return ()=>controller.abort();
   },[store.config?.bibleConfigured]);
   function selectVersion(id:number){setVersion(id);localStorage.setItem("easychurchnotes:version",String(id));}
-  const requestReference=useCallback((reference:BibleReference)=>{
-    queueMicrotask(()=>openBibleDialog(reference.label));
+  const requestReference=useCallback((reference:BibleReference,referenceRange:{from:number;to:number})=>{
+    queueMicrotask(()=>openBibleDialog(reference.label,referenceRange));
   },[openBibleDialog]);
   function insertPassages(passages:Passage[]) {
     if(!passages.length)return;
@@ -90,7 +90,8 @@ export default function NotesApp({initialAuth=null,startWriting=false}:{initialA
     const nodes=passageContent(passages);
     if(target&&instance&&!instance.isDestroyed&&editorNoteId.current===target.id) {
       const maximum=instance.state.doc.content.size;
-      const selection=destination?.instance===instance?{from:Math.max(0,Math.min(destination.from,maximum)),to:Math.max(0,Math.min(destination.to,maximum))}:instance.state.selection;
+      const saved=destination?.instance===instance?destination.referenceRange??destination:null;
+      const selection=saved?{from:Math.max(0,Math.min(saved.from,maximum)),to:Math.max(0,Math.min(saved.to,maximum))}:instance.state.selection;
       instance.chain().focus().setTextSelection({from:selection.from,to:selection.to}).insertContent(nodes).run();
     } else if(target) {
       const previous=Array.isArray(target.content.content)?target.content.content:[];

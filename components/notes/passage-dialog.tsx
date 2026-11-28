@@ -122,7 +122,31 @@ export default function PassageDialog({ initialQuery, versions, popular, version
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { if (composing) queryInput.current?.focus(); }, [composing]);
+  useEffect(() => { if (composing && !window.matchMedia("(max-width: 760px)").matches) queryInput.current?.focus(); }, [composing]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    const viewport = window.visualViewport;
+    if (!element) return;
+    const fitVisibleScreen = () => {
+      if (!window.matchMedia("(max-width: 760px)").matches) {
+        element.style.removeProperty("--passage-visible-height");
+        element.style.removeProperty("--passage-visible-top");
+        return;
+      }
+      element.style.setProperty("--passage-visible-height", `${viewport?.height ?? window.innerHeight}px`);
+      element.style.setProperty("--passage-visible-top", `${viewport?.offsetTop ?? 0}px`);
+    };
+    fitVisibleScreen();
+    viewport?.addEventListener("resize", fitVisibleScreen);
+    viewport?.addEventListener("scroll", fitVisibleScreen);
+    window.addEventListener("resize", fitVisibleScreen);
+    return () => {
+      viewport?.removeEventListener("resize", fitVisibleScreen);
+      viewport?.removeEventListener("scroll", fitVisibleScreen);
+      window.removeEventListener("resize", fitVisibleScreen);
+    };
+  }, []);
 
   function changeVersion(id: number) {
     searchController.current?.abort(); setBusy(false); setResults([]); setSearched(false); setNextPage(null); setError(""); setCorrection("");
@@ -149,7 +173,7 @@ export default function PassageDialog({ initialQuery, versions, popular, version
       <section className="passage-selection" aria-label="Passages to insert">
         {drafts.map((draft, index) => <article className="passage-draft" key={draft.key}>
           <form className="passage-reference-form" onSubmit={event => { event.preventDefault(); void loadDraft(draft.key, draft.input); }}>
-            <label><span className="sr-only">Reference {index + 1}</span><input aria-label={`Reference ${index + 1}`} autoFocus={index === 0 && !composing} title="Edit this reference and press Enter" value={draft.input} onChange={event => { draftControllers.current.get(draft.key)?.abort(); patchDraft(draft.key, { input: event.target.value, passage: undefined, status: "idle", error: undefined, extending:false }); }}/></label>
+            <label><span className="sr-only">Reference {index + 1}</span><input aria-label={`Reference ${index + 1}`} title="Edit this reference and press Enter" value={draft.input} onChange={event => { draftControllers.current.get(draft.key)?.abort(); patchDraft(draft.key, { input: event.target.value, passage: undefined, status: "idle", error: undefined, extending:false }); }}/></label>
             {(draft.status === "idle" || draft.status === "error") && <button className="passage-update" type="submit" aria-label={`Update reference ${index + 1}`}><span>Update</span><ArrowRight size={15}/></button>}
             {drafts.length > 1 && <button type="button" className="icon-button" aria-label={`Remove reference ${index + 1}`} onClick={() => { draftControllers.current.get(draft.key)?.abort(); setDrafts(previous => previous.filter(d => d.key !== draft.key)); }}><X size={17}/></button>}
           </form>

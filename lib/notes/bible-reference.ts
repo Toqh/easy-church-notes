@@ -20,7 +20,8 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const bookPattern = aliases.map(a => escapeRegex(a.name).replace(/ /g,"\\s*")).join("|");
 const referencePattern = new RegExp(`(?:^|[^a-zA-Z0-9])(${bookPattern})\\.?\\s+(\\d{1,3})\\s*:\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,3}))?[\\s.,;!?)”"']*$`,"i");
 export interface BibleReference { id: string; label: string }
-export function detectReference(text: string): BibleReference | null {
+export interface BibleReferenceMatch extends BibleReference { start: number; end: number }
+export function detectReferenceMatch(text: string): BibleReferenceMatch | null {
   const match = text.match(referencePattern);
   if (!match) return null;
   const name = match[1].replace(/\s/g,"").toLowerCase();
@@ -28,7 +29,14 @@ export function detectReference(text: string): BibleReference | null {
   if (!book) return null;
   const chapter=Number(match[2]), verse=Number(match[3]), end=match[4]?Number(match[4]):null;
   if(chapter<1 || chapter>book.chapters || verse<1 || verse>176 || (end!==null && (end<verse || end>176))) return null;
-  return { id: `${book.id}.${chapter}.${verse}${end!==null?`-${end}`:""}`, label:`${book.title} ${chapter}:${verse}${end!==null?`–${end}`:""}` };
+  const prefixLength=match[0].indexOf(match[1]);
+  const start=(match.index??0)+prefixLength;
+  const matched=match[0].slice(prefixLength).replace(/[\s.,;!?)”"']+$/,"");
+  return { id: `${book.id}.${chapter}.${verse}${end!==null?`-${end}`:""}`, label:`${book.title} ${chapter}:${verse}${end!==null?`–${end}`:""}`, start, end:start+matched.length };
+}
+export function detectReference(text: string): BibleReference | null {
+  const match=detectReferenceMatch(text);
+  return match ? {id:match.id,label:match.label} : null;
 }
 export function validPassageId(id: string): boolean {
   const m=id.match(/^([1-3]?[A-Z]{2,3})\.(\d{1,3})(?:\.(\d{1,3})(?:-(\d{1,3}))?)?$/);

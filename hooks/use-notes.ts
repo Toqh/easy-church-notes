@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { guestImportKey, makeNote, type Note, type NoteKind } from "@/lib/notes/types";
 import { starterNotes } from "@/lib/notes/seed";
+import { contentText, migrateLegacyPassages } from "@/lib/notes/passage-content";
 
 export interface AppConfig { authConfigured:boolean; bibleConfigured:boolean; supabaseUrl:string; supabaseKey:string }
 const storageKey=(owner:string)=>`easychurchnotes:v1:${owner}`;
@@ -78,7 +79,15 @@ export function useNotes() {
           localStorage.setItem(storageKey(owner),JSON.stringify(cached));
           localStorage.removeItem(guestImportKey);
         }
-        notesRef.current=cached??[];setNotes(notesRef.current);
+        const normalized=(cached??[]).map(note=>{
+          const result=migrateLegacyPassages(note.content);
+          if(!result.changed)return note;
+          const converted={...note,content:result.content,plain_text:contentText(result.content),updated_at:new Date().toISOString()};
+          if(next)pending.current.set(converted.id,converted);
+          return converted;
+        });
+        if(normalized.some((note,index)=>note!==(cached??[])[index])) localStorage.setItem(storageKey(owner),JSON.stringify(normalized));
+        notesRef.current=normalized;setNotes(notesRef.current);
         setStatus(next?"Saved on this device":"Saved on this device");
         readyRef.current=true;setReady(true);
       } catch(e) {if(alive&&run===generation.current){setError(e instanceof Error?e.message:"Could not open saved notes.");setStatus("Storage unavailable");}}

@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectReference, validPassageId, extendPassageReference } from "../lib/notes/bible-reference.ts";
+import { detectReference, detectReferenceMatch, validPassageId, extendPassageReference } from "../lib/notes/bible-reference.ts";
 import { BibleError, createBibleClient } from "../lib/notes/youversion.ts";
+
+test("locates only the typed reference inside a sentence", () => {
+  const input = "Remember john 12:32";
+  const match = detectReferenceMatch(input);
+  assert.ok(match);
+  assert.equal(input.slice(match.start, match.end), "john 12:32");
+  assert.equal(match.id, "JHN.12.32");
+});
 
 test("recognises references at the caret, abbreviations, and numbered books",()=>{
   assert.deepEqual(detectReference("The message was about John 3:16"),{id:"JHN.3.16",label:"John 3:16"});

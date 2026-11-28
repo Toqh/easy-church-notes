@@ -39,6 +39,32 @@ test("writes metadata and rich text, preserves it after reload, and restores del
   expect(errors).toEqual([]);
 });
 
+test("yellow highlighting persists and inserted Scripture words resist editing",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/^New note/}).click();
+  const content=page.getByRole("textbox",{name:"Note content"});
+  await content.fill("Remember this promise.");
+  await content.press("ControlOrMeta+a");
+  await page.getByLabel("Yellow highlight").click();
+  await expect(content.locator("mark.note-highlight")).toContainText("Remember this promise.");
+  await content.press("End");
+  const search=page.getByLabel("Search Bible reference or text");
+  await search.fill("John 3:16");await search.press("Enter");
+  await expect(modal(page).locator(".verse-preview-text")).toContainText("For God so loved");
+  await modal(page).getByRole("button",{name:/^Insert into note/}).click();
+  const verse=content.locator(".scripture-verse-text");
+  await expect(verse).toContainText(passages["JHN.3.16"].content);
+  await expect(content.locator(".scripture-credit")).toContainText("Test attribution");
+  await verse.click();await page.keyboard.press("Home");await page.keyboard.press("Shift+End");
+  await page.getByLabel("Yellow highlight").click();
+  await expect(verse.locator("mark.note-highlight")).toHaveCount(1);
+  await verse.click();await page.keyboard.press("Home");await page.keyboard.type("changed ");
+  await expect(verse).toHaveText(passages["JHN.3.16"].content);
+  await page.reload();
+  await expect(content.locator("mark.note-highlight")).toHaveCount(2);
+  await expect(content.locator(".scripture-verse-text")).toHaveText(passages["JHN.3.16"].content);
+});
+
 for(const focus of [false,true])test(`Enter opens a full passage modal and inserts in ${focus?"focus":"normal"} mode`,async({page})=>{
   await page.goto("/");await expect(page.getByLabel("Bible version",{exact:true})).toHaveValue("1");
   if(focus)await page.getByLabel("Enter focus mode").click();
@@ -54,6 +80,21 @@ for(const focus of [false,true])test(`Enter opens a full passage modal and inser
   await dialog.getByRole("button",{name:/^Insert into note/}).click();
   await expect(dialog).toHaveCount(0);await expect(content.locator("blockquote")).toContainText("Romans 8:28–30");
   await expect(content).toBeFocused();await expect(page.getByText(/Open an active note/)).toHaveCount(0);
+});
+
+test("inserting a found passage replaces only its typed reference",async({page})=>{
+  await page.goto("/");
+  const content=page.getByRole("textbox",{name:"Note content"});
+  await content.fill("Remember John 3:16");await content.press("Enter");
+  await expect(modal(page).locator(".verse-preview-text")).toContainText("For God so loved");
+  await modal(page).getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(content).toContainText("Remember John 3:16");
+  await content.fill("Remember John 3:16");await content.press("Enter");
+  await modal(page).getByRole("button",{name:/^Insert into note/}).click();
+  await expect(content.locator(".scripture-verse-text")).toContainText("For God so loved");
+  const outside=await content.evaluate(element=>Array.from(element.children).filter(child=>!child.matches(".scripture-block")).map(child=>child.textContent).join(" "));
+  expect(outside).toContain("Remember");
+  expect(outside).not.toContain("John 3:16");
 });
 
 test("a reference can be adjusted, invalid edits cannot insert stale text, and the version can change",async({page})=>{
@@ -117,6 +158,18 @@ test("mobile modal and editor remain usable at 320px",async({page})=>{
   await modal(page).getByRole("button",{name:/^Insert into note/}).click();
   await expect(page.getByRole("textbox",{name:"Note content"}).locator("blockquote")).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+});
+
+test("the verse dialog fills an iPhone XR sized viewport with reachable actions",async({page})=>{
+  await page.setViewportSize({width:414,height:896});await page.goto("/");
+  await page.getByRole("button",{name:"Find Bible passage"}).click();
+  const dialog=modal(page);
+  const bounds=await dialog.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBe(0);expect(bounds!.y).toBe(0);
+  expect(bounds!.width).toBe(414);expect(bounds!.height).toBe(896);
+  await expect(dialog.getByLabel("Bible reference or text",{exact:true})).not.toBeFocused();
+  await expect(dialog.getByRole("button",{name:"Cancel",exact:true})).toBeInViewport();
 });
 
 test("Add next verse extends one passage repeatedly and keeps its range when changing versions",async({page})=>{
